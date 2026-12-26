@@ -1,6 +1,6 @@
 # dsh-enhance-tweak — 增强补丁
 
-DeepSeek Harness 的可单独开关的增强补丁集合：隐藏内置供应商、修复侧边栏布局、一键重启宿主、跨机冷会话发现。开关在设置窗口「增强补丁」分区里改，切换即时生效、界面不跳转。
+DeepSeek Harness 的可单独开关的增强补丁集合：隐藏内置供应商、一键重启宿主、跨机冷会话发现。开关在设置窗口「增强补丁」分区里改，切换即时生效、界面不跳转。
 
 **与 dsh-xlock 的分工**：会话锁、创建归属、跨机归档等写入门禁归 dsh-xlock；本插件只管「补丁开关」和「同步来的新会话挂进列表」。
 
@@ -9,14 +9,13 @@ DeepSeek Harness 的可单独开关的增强补丁集合：隐藏内置供应商
 | 开关 | 默认 | 作用 |
 | --- | --- | --- |
 | `hideBuiltinDeepseek` | 关 | 隐藏内置供应商，模型列表只留「DeepSeek 账号」 |
-| `sidebarFooterLayout` | 关 | 修复侧边栏底部入口错位（上游插件 CSS 冲突） |
 | `restartButton` | 关 | 重启宿主：侧栏底部 / 右上角标签栏 / 智能体工具三个入口可选 |
 另有 `sessionDiscoveryMs`（默认 15s）：扫描同步盘上对端新建的会话并挂进列表，对端删掉的撤行；只发现、不恢复、不绕过 xlock 门禁。
 
 ## 设计思路
 
 - **一处开关，随 profile 走**：开关状态存 `.cache/dsh-tweaks/state.json`，不写 Config/patch——避免 profile `patchReload: live` 下的热重载闪断；切换 = 写文件 + 进程内对账。
-- **声明式补丁**：每个 tweak 在 `TWEAKS` 注册表里声明 `target`（Loader 条目类，置 disabled）或 `configPatch`（配置值类，写目标 config）或 `menu`（浏览器半，按状态注入样式）；对账事件驱动、可回滚。
+- **声明式补丁**：每个 tweak 在 `TWEAKS` 注册表里声明 `target`（Loader 条目类，置 disabled）或 `configPatch`（配置值类，写目标 config）或 `menu`（进设置列表、由浏览器半配合）；对账事件驱动、可回滚。
 - **每张卡片自我说明**：`what` / `why` / `appliesWhen` 写在开关声明里，卡片上直接展示。
 
 ## 配置（Config）

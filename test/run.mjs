@@ -135,16 +135,7 @@ ok('hideBuiltinDeepseek is registered', TWEAKS.some((t) => t.id === 'hideBuiltin
 ok('hideUnroutableModels is gone', !TWEAKS.some((t) => t.id === 'hideUnroutableModels'))
 ok('fixTapWebPin is gone', !TWEAKS.some((t) => t.id === 'fixTapWebPin'))
 ok('sidebarBalance is gone', !TWEAKS.some((t) => t.id === 'sidebarBalance'))
-// 侧边栏底部布局修复：浏览器半类改动（无 target，靠 menu 进列表）。
-{
-  const t = TWEAKS.find((x) => x.id === 'sidebarFooterLayout')
-  ok('sidebarFooterLayout is registered', Boolean(t))
-  ok('sidebarFooterLayout has no loader target', t && !t.target)
-  ok('sidebarFooterLayout reaches the list via menu', t && t.menu === true)
-  ok('sidebarFooterLayout names what it fixes', t && typeof t.what === 'string' && t.what.includes('dsh-session-manager'))
-  ok('sidebarFooterLayout why names the css conflict', t && t.why.includes('flex-direction:column') && t.why.includes('dshm-entry'))
-  ok('sidebarFooterLayout says how to undo', t && t.why.includes('关掉'))
-}
+ok('sidebarFooterLayout is gone', !TWEAKS.some((t) => t.id === 'sidebarFooterLayout'))
 // 重启宿主：单主开关（是否启用）+ 位置多选（底部 / 右上角），menu 进列表、无 target。
 {
   const t = TWEAKS.find((x) => x.id === 'restartButton')
@@ -563,7 +554,7 @@ check('apply error -> mismatch', describeSubject(entryTweak, { disabled: true },
 ok('missing carries a human reason', describeSubject(entryTweak, undefined, true, { ok: true }).label.includes('Loader'))
 // 浏览器半类改动（无 target）不能被误报成「条目缺失」。
 {
-  const menuTweak = TWEAKS.find((t) => t.id === 'sidebarFooterLayout')
+  const menuTweak = TWEAKS.find((t) => t.id === 'restartButton')
   check('menu tweak on -> ready (not missing)', describeSubject(menuTweak, undefined, true, { ok: true }).status, 'ready')
   check('menu tweak off -> idle', describeSubject(menuTweak, undefined, false, undefined).status, 'idle')
   check('menu tweak error -> mismatch', describeSubject(menuTweak, undefined, true, { ok: false, error: 'boom' }).status, 'mismatch')
@@ -587,7 +578,6 @@ console.log('readState / writeState（状态文件读写）:')
   // 键序跟着 readState 的产出走：补丁 → 位置选项 → 可调参数。
   check('readState round-trips', readState(tmpHome), {
     hideBuiltinDeepseek: true,
-    sidebarFooterLayout: false,
     restartButton: false,
     restartFooter: false,
     restartHeader: false,
@@ -841,7 +831,7 @@ vm.createContext(clientCtx)
 vm.runInContext(clientSource, clientCtx)
 ok('client called ModuleLoader.load', def !== null)
 ok('loader contract uses factory (not exports fn)', typeof def.factory === 'function')
-// client 现在用 slots（React）渲染插件页开关列表——测试里给一个最小的 React 桩。
+// client 用 slots（React）渲染增强补丁分区——测试里给一个最小的 React 桩。
 const fakeReact = { createElement: () => { throw new Error('no render in tests') }, useState: () => [{}, () => {}], useEffect: () => {} }
 const client = def.factory(function (name) {
   if (name === 'react') return fakeReact
@@ -892,14 +882,30 @@ const bareRow = api.readTweaks({ tweaks: [{ id: 'x', target: 'y', enabled: false
 check('missing fields degrade safely', [bareRow.what, bareRow.subjectKind, bareRow.subjectLabel], ['', '', ''])
 check('unknown subject status degrades safely', bareRow.subjectStatus, 'unknown')
 
-console.log('入口划分（补丁开关在 settings.section，插件页只读）:')
+console.log('入口划分（补丁开关在 settings.section，不注入插件详情页）:')
 ok('registers settings.section', /slots\.inject\("settings\.section"/.test(clientSource))
 ok('section id is a short slug', /id: SECTION_ID/.test(clientSource) && /SECTION_ID = "tweaks"/.test(clientSource))
 ok('section label is 增强补丁', /label: function \(\) \{ return "增强补丁"; \}/.test(clientSource))
 ok('TweakCard keeps an interactive checkbox', /type: "checkbox"/.test(clientSource))
 ok('checkbox toggles the tweak', /onChange: function \(e\) \{ toggle\(row\.id, e\.target\.checked\); \}/.test(clientSource))
-ok('registers plugins.bundle.config with read-only info', /slots\.inject\("plugins\.bundle\.config"/.test(clientSource) && /\}, PluginInfo\);/.test(clientSource))
-ok('PluginInfo explains why switches moved', /改开关会触发插件重载/.test(clientSource))
+ok('does not inject plugins.bundle.config', !/(?:slots\.inject|register)\("plugins\.bundle\.config"/.test(clientSource))
+ok('drops the plugin detail note', !/function PluginInfo\b/.test(clientSource) && !/改开关会触发插件重载/.test(clientSource))
+{
+  const regs = []
+  const ctx = {
+    effect: () => () => {},
+    slots: {
+      inject: (name, fn) => { const entry = fn(); if (entry) (entry[Symbol.dispose] || entry.dispose || (() => {}))() },
+      register: (meta, component) => { regs.push({ meta, component }); return () => {} },
+    },
+  }
+  client.apply(ctx)
+  ok('keeps settings.section and the three restart registrations', regs.length === 4 &&
+    regs.some(r => r.meta.name === 'settings.section' && r.meta.id === 'tweaks' && r.component === api.TweaksPage) &&
+    regs.filter(r => r.meta.name === 'sidebar.footer.action').length === 2 &&
+    regs.filter(r => r.meta.name === 'conversation.session.header.utilities').length === 1 &&
+    !regs.some(r => r.meta.name === 'plugins.bundle.config'))
+}
 
 console.log('重启卡片（两段式确认）:')
 {
@@ -946,17 +952,9 @@ ok('header entry also counts down', clientSource.includes('function RestartHeade
   ok('toggle() polls /dsh-tweaks/status afterwards', fetchCalls.some((c) => c.url === '/dsh-tweaks/status'))
 }
 
-console.log('侧边栏底部修复开关（按状态注入 / 摘除，不常驻）:')
-ok('client exposes the fix sync', typeof api.syncSidebarFooterFix === 'function')
-check('fix id matches the host tweak', api.SIDEBAR_FOOTER_FIX_ID, 'sidebarFooterLayout')
-ok('fix css targets only the broken button', /^\[data-slot="sidebar\.footer\.action"\] \.sm-footerBtn-wide\{/.test(api.SIDEBAR_FOOTER_FIX_CSS))
-ok('fix css neutralises flex growth', api.SIDEBAR_FOOTER_FIX_CSS.includes('flex:none!important'))
-ok('fix css neutralises the horizontal negative margin', api.SIDEBAR_FOOTER_FIX_CSS.includes('margin-left:0!important') && api.SIDEBAR_FOOTER_FIX_CSS.includes('margin-right:0!important'))
-// 关键：这条修复**不能**常驻在 CSS_TEXT 里（否则开关关不掉）。
-ok('fix is NOT baked into the always-on CSS_TEXT', !/CSS_TEXT = \[[\s\S]*sm-footerBtn-wide[\s\S]*\]\.join/.test(clientSource))
-ok('fix is injected under its own style tag', clientSource.includes('dsh-tweaks-sidebar-footer'))
-ok('fix syncs on every status landing', /syncSidebarFooterFix\(\)/.test(clientSource))
-ok('fix is removed on dispose', /parentNode\.removeChild\(fix\)/.test(clientSource))
+console.log('侧边栏底部修复已移除:')
+ok('no sidebarFooterLayout fix in client', !clientSource.includes('sidebarFooterLayout') && !clientSource.includes('sm-footerBtn-wide') && !clientSource.includes('dsh-tweaks-sidebar-footer'))
+ok('no sidebarFooterLayout fix in host', !hostSource.includes('sidebarFooterLayout'))
 
 console.log('侧栏底部重启入口（2026-11-15 应用户拍板恢复）:')
 ok('registers sidebar.footer.action again', clientSource.includes('ctx.slots.inject("sidebar.footer.action"'))
@@ -1033,19 +1031,18 @@ check('hideBuiltinDeepseek title', TWEAKS.find((t) => t.id === 'hideBuiltinDeeps
 console.log('重启行查找（主开关 + 位置选项）:')
 {
   const rows = [
-    { id: 'sidebarFooterLayout' },
     {
       id: 'restartButton', action: 'restart', enabled: true, actionReady: false, actionBlockedBy: '总闸未打开：把本卡片里的「允许重启宿主」勾上，勾完即可用。',
       options: [{ id: 'restartFooter', enabled: true }, { id: 'restartHeader', enabled: false }],
     },
     { id: 'hideBuiltinDeepseek' },
   ]
-  check('findRestartRow picks the restart row by id', api.findRestartRow(rows, 'restartButton'), rows[1])
-  check('findRestartRow without id picks the first restart row', api.findRestartRow(rows), rows[1])
+  check('findRestartRow picks the restart row by id', api.findRestartRow(rows, 'restartButton'), rows[0])
+  check('findRestartRow without id picks the first restart row', api.findRestartRow(rows), rows[0])
   check('findRestartRow tolerates junk input', api.findRestartRow(null), null)
   check('restartRow reads the shared state snapshot', api.restartRow('restartButton'), null)
-  check('optionOn reads a checked place', api.optionOn(rows[1], 'restartFooter'), true)
-  check('optionOn reads an unchecked place', api.optionOn(rows[1], 'restartHeader'), false)
+  check('optionOn reads a checked place', api.optionOn(rows[0], 'restartFooter'), true)
+  check('optionOn reads an unchecked place', api.optionOn(rows[0], 'restartHeader'), false)
   check('optionOn tolerates a row without options', api.optionOn({}, 'restartHeader'), false)
 }
 

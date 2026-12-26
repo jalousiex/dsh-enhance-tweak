@@ -81,35 +81,6 @@ export const TWEAKS = Object.freeze([
     target: 'llm-deepseek',
   },
   {
-    id: 'sidebarFooterLayout',
-    title: '修复侧边栏底部入口错位',
-    what:
-      'dsh-session-manager 的底部入口被拉高、偏右几乎看不到；这里把它按官方行样式摆正。',
-    why:
-      '同槽 CSS 冲突：dsh-m（插件市场）用 !important 把 sidebar.footer.action 改成 ' +
-      'flex-direction:column，却只给自己的 .dshm-entry 补了 flex:none；' +
-      'dsh-session-manager 的 .sm-footerBtn-wide 仍带着为 row 布局写的 ' +
-      'flex:1 1 100% / width:calc(100% + 8px) / margin:4px -4px，进了列向容器' +
-      '就被拉高、偏右几乎看不到。' +
-      '本开关只给该槽位的 .sm-footerBtn-wide 补 flex:none + align-self:stretch + ' +
-      '归零水平负 margin，选择器不命中 dsh-mobile 等同槽其它条目。' +
-      '关掉即恢复原样（那条入口会重新错位——这是上游 dsh-m / ' +
-      'dsh-session-manager 之间的缺陷，等它们自己修好即可关掉本开关）。',
-    // 生效对象：浏览器界面的一个槽位（不是 Loader 条目，也不是磁盘文件）。
-    // kind 用官方既有的 host（本插件不扩 subject.kind 取值集合）。
-    subject: { kind: 'host', name: 'sidebar.footer.action', label: '侧边栏底部入口（sidebar.footer.action）' },
-    // 归属：被这个缺陷弄坏的入口属于 dsh-session-manager。
-    owner: { name: 'dsh-session-manager', label: '会话管理器 dsh-session-manager', kind: 'plugin' },
-    effect:
-      '浏览器半按本开关注入 / 摘除一段 CSS，只改该槽位的 .sm-footerBtn-wide 布局，' +
-      '不碰任何插件文件。',
-    appliesWhen:
-      'dsh-m 与 dsh-session-manager 同时启用（dsh-m 会把该槽位改成列向），' +
-      '且侧边栏处于展开态。',
-    // 浏览器半渲染类改动：没有 Loader 条目可收敛，靠 menu 进列表。
-    menu: true,
-  },
-  {
     // 多层级：一个主开关（是否启用重启入口）+ options 里的位置多选（勾哪里出现哪里）。
     // 位置选项的 id 同时是状态文件里的布尔键（restartFooter / restartHeader /
     // restartAgentTool）。2026-11-16 用户要求把原「重启宿主 · 智能体工具」独立补丁行
