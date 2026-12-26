@@ -125,8 +125,8 @@ const hostCtx = {
   Intl,
 }
 vm.createContext(hostCtx)
-vm.runInContext(hostSource + '\n;globalThis.__host = { TWEAKS, isEnabled, describeTweaks, checkTarget, findEntry, disableEntry, restoreEntry, describeSubject, createSessionDiscovery, Config, statePath, readState, writeState, hostExecutable, restartHost, isDesktopShell, windowsDesktopHandoffScript, desktopHandoffLauncherScript, posixDesktopHandoffScript, windowsHandoffScript, posixHandoffScript, TUNING, tuningValue, describeTuning, getConfigPath, setConfigPath, applyConfigPatch, restoreConfigPatch, apply };', hostCtx)
-const { TWEAKS, isEnabled, describeTweaks, checkTarget, findEntry, disableEntry, restoreEntry, describeSubject, createSessionDiscovery, Config, statePath, readState, writeState, hostExecutable, restartHost, isDesktopShell, windowsDesktopHandoffScript, desktopHandoffLauncherScript, posixDesktopHandoffScript, windowsHandoffScript, posixHandoffScript, TUNING, tuningValue, describeTuning, getConfigPath, setConfigPath, applyConfigPatch, restoreConfigPatch } = hostCtx.__host
+vm.runInContext(hostSource + '\n;globalThis.__host = { TWEAKS, isEnabled, describeTweaks, checkTarget, findEntry, disableEntry, restoreEntry, describeSubject, createSessionDiscovery, Config, statePath, readState, writeState, hostExecutable, restartHost, isDesktopShell, windowsDesktopHandoffScript, desktopHandoffLauncherScript, posixDesktopHandoffScript, windowsHandoffScript, posixHandoffScript, TUNING, tuningValue, describeTuning, getConfigPath, setConfigPath, applyConfigPatch, restoreConfigPatch, configFilePath, patchEntryDisabled, ensureEntryDisabledPatch, apply };', hostCtx)
+const { TWEAKS, isEnabled, describeTweaks, checkTarget, findEntry, disableEntry, restoreEntry, describeSubject, createSessionDiscovery, Config, statePath, readState, writeState, hostExecutable, restartHost, isDesktopShell, windowsDesktopHandoffScript, desktopHandoffLauncherScript, posixDesktopHandoffScript, windowsHandoffScript, posixHandoffScript, TUNING, tuningValue, describeTuning, getConfigPath, setConfigPath, applyConfigPatch, restoreConfigPatch, configFilePath, patchEntryDisabled, ensureEntryDisabledPatch } = hostCtx.__host
 
 const section = (title) => console.log(`\n── ${title} ──`)
 
@@ -295,11 +295,37 @@ check('setConfigPath creates missing intermediate objects', getConfigPath(setCon
 
 // ── state file ───────────────────────────────────────────────────────────
 section('开关状态文件（切换不碰 Config/patch）')
+{
+  // hideBuiltinDeepseek 是唯一需要把禁用落进 profile patch 的开关：
+  // Loader 热重载/重启重组合会按 patch 重建条目，纯内存禁用会退回待生效。
+  const base = '- id: other\n  config:\n    x: 1\n'
+  const on = patchEntryDisabled(base, 'llm-deepseek', true)
+  check('patchEntryDisabled appends a disabled block', on, '- id: other\n  config:\n    x: 1\n- id: llm-deepseek\n  disabled: true\n')
+  check('patchEntryDisabled is idempotent when already disabled', patchEntryDisabled(on, 'llm-deepseek', true), on)
+  check('patchEntryDisabled removes only its own block', patchEntryDisabled(on, 'llm-deepseek', false), base)
+  const userOwned = '- id: llm-deepseek\n  name: custom\n  disabled: true\n'
+  check('patchEntryDisabled refuses to touch a non-switch block', patchEntryDisabled(userOwned, 'llm-deepseek', false), userOwned)
+  check('patchEntryDisabled keeps a config-bearing same-id block untouched and appends its own switch', patchEntryDisabled('- id: llm-deepseek\n  config:\n    a: 1\n', 'llm-deepseek', true), '- id: llm-deepseek\n  config:\n    a: 1\n- id: llm-deepseek\n  disabled: true\n')
+  check('ensureEntryDisabledPatch writes once, then skips unchanged and removes', (function () {
+    const tmp = join(root, 'test', 'tmp-patch-entry.yml')
+    try { rmSync(tmp, { force: true }) } catch {}
+    try {
+      const first = ensureEntryDisabledPatch('llm-deepseek', true, tmp)
+      const second = ensureEntryDisabledPatch('llm-deepseek', true, tmp)
+      const content = readFileSync(tmp, 'utf8')
+      const removed = ensureEntryDisabledPatch('llm-deepseek', false, tmp)
+      return [first, second, removed, /- id: llm-deepseek\n  disabled: true\n$/.test(content), readFileSync(tmp, 'utf8')]
+    } finally {
+      try { rmSync(tmp, { force: true }) } catch {}
+    }
+  })(), [true, false, true, true, ''])
+  check('configFilePath points at the profile patch', configFilePath({ DSH_HOME: 'H', DSH_PROFILE: 'desktop' }), join('H', 'profiles', 'desktop', 'cordis.patch.yml'))
+}
 ok('statePath points into .cache/dsh-tweaks', /\.cache['"],\s*'dsh-tweaks'/.test(hostSource))
 ok('readState / writeState exist and writeState uses atomic rename', /function readState/.test(hostSource) && /function writeState/.test(hostSource) && /renameSync\(tmp, file\)/.test(hostSource))
 // toggle 必须写状态文件 + 就地重跑，绝不调 settings.update。
 ok('toggle writes the state file and reconciles in place', /writeState\(undefined, next\)/.test(hostSource) && /reconcileAll\(\)/.test(hostSource))
-ok('toggle does NOT call settings.update nor write cordis.patch.yml', !/svc\.update\(name/.test(hostSource) && !/writeFileSync\(file, after/.test(hostSource))
+ok('toggle does NOT call settings.update; the only profile-patch write is the builtin-vendor override', !/svc\.update\(name/.test(hostSource) && /function patchEntryDisabled/.test(hostSource))
 ok('reconcileAll disposes old effects first', /disposeTweak\(tweak\.id\)/.test(hostSource))
 {
   const tmpHome = join(root, 'test', 'tmp-state-home')

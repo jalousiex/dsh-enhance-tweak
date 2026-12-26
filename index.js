@@ -74,7 +74,7 @@ export const TWEAKS = Object.freeze([
     subject: { kind: 'entry', name: 'llm-deepseek', label: '内置 DeepSeek 供应商' },
     // 归属：DSH 自身的内置供应商条目。
     owner: { name: 'dsh', label: 'DeepSeek Harness', kind: 'host' },
-    effect: '禁用该条目（disabled），不改任何文件。',
+    effect: '在 profile patch 中持久化禁用该条目（disabled: true），随 profile 走。',
     appliesWhen:
       '该条目在当前 profile 里存在，且配置了 DeepSeek API key（无 key 时 dsh 已自动' +
       '隐藏该路由，本开关无可隐藏之物）。',
@@ -387,6 +387,66 @@ export function configFilePath(environment = process.env) {
   const home = environment.DSH_HOME || dshHomePath()
   const profile = environment.DSH_PROFILE || 'desktop'
   return join(home, 'profiles', profile, 'cordis.patch.yml')
+}
+
+/**
+ * 在 profile patch 里按行增删 `- id: <target> / disabled: true` 覆盖段。
+ *
+ * 为什么必须落盘：Loader 的 `entry.update()` 只改内存里的 options，不写
+ * `cordis.patch.yml`；HMR/重启重组合时条目按 bundle patch 重新启用，开关
+ * 就会退回「待生效」。官方 `pluginManager.setPluginEnabled` 也是改这一个
+ * profile patch，这里用等价的按行文本改写，避免依赖 profile 目录里的 yaml 包
+ * （插件目录向上找不到它，单测 vm 里也没有）。
+ *
+ * 只动形如 `- id: <target>` 且紧随 `disabled: true` 的两行纯开关段；带 name、
+ * config、锚点或 `disabled: false` 的段一律不动，避免误伤用户自己的配置。
+ *
+ * @param {string} text 原 patch 内容
+ * @param {string} id 目标 Loader 条目 id
+ * @param {boolean} disabled true 追加/保持禁用段，false 删除本插件写的禁用段
+ * @returns {string} 改写后的文本
+ */
+export function patchEntryDisabled(text, id, disabled) {
+  const source = typeof text === 'string' ? text : ''
+  const lines = source.split(/\r?\n/)
+  const hasTrailingNewline = lines.length > 1 && lines[lines.length - 1] === ''
+  if (hasTrailingNewline) lines.pop()
+  const block = `- id: ${id}\n  disabled: true`
+  const findLastSwitch = () => {
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (lines[i].trimEnd() !== `- id: ${id}`) continue
+      if (i + 1 >= lines.length || !/^\s{2}disabled:\s*true\s*$/.test(lines[i + 1])) continue
+      if (i + 2 < lines.length && /^\s+\S/.test(lines[i + 2])) continue
+      return i
+    }
+    return -1
+  }
+  const found = findLastSwitch()
+  if (disabled) {
+    if (found !== -1) return source
+    const out = [...lines]
+    while (out.length && out[out.length - 1].trim() === '') out.pop()
+    out.push(block)
+    return out.join('\n') + '\n'
+  }
+  if (found === -1) return source
+  lines.splice(found, 2)
+  const out = lines.join('\n').trimEnd()
+  return out ? out + '\n' : ''
+}
+
+/** 持久化切换目标条目的 `disabled` 覆盖段。返回是否改动了文件。 */
+export function ensureEntryDisabledPatch(id, disabled, file = configFilePath()) {
+  let before = ''
+  try {
+    before = readFileSync(file, 'utf8')
+  } catch (error) {
+    if (error && error.code !== 'ENOENT') throw error
+  }
+  const after = patchEntryDisabled(before, id, disabled)
+  if (after === before) return false
+  writeFileSync(file, after, 'utf8')
+  return true
 }
 
 /**
@@ -1370,6 +1430,12 @@ export function apply(ctx, config = {}) {
             applied.set(tweak.id, { ok: true, error: null, reasserts })
             return
           }
+          // 先把禁用写进 profile patch，再动内存条目：HMR/重启重组合时
+          // Loader 会按 patch 恢复 disabled，开关才不会退回「待生效」。
+          try { persistEntryDisabled(live, true) } catch (error) {
+            applied.set(tweak.id, { ok: false, error: String(error?.message ?? error), reasserts })
+            return
+          }
           const result = disableEntry(live)
           if (result.changed) {
             reasserts += 1
@@ -1395,7 +1461,10 @@ export function apply(ctx, config = {}) {
           reload()
           plugins()
           if (interval) clearInterval(interval)
-          if (touched) restoreEntry(findEntry(loaderOf(ctx), tweak.target), undefined)
+          if (touched) {
+            try { persistEntryDisabled(findEntry(loaderOf(ctx), tweak.target), false) } catch {}
+            restoreEntry(findEntry(loaderOf(ctx), tweak.target), undefined)
+          }
         }
       }, `dsh-tweaks:${tweak.id}`)
       if (typeof off === 'function') disposers.set(tweak.id, off)
@@ -1489,6 +1558,15 @@ export function apply(ctx, config = {}) {
 
   function applyAll() {
     for (const tweak of TWEAKS) runTweak(tweak)
+  }
+
+  function persistEntryDisabled(entry, disabled) {
+    // 真实 Loader 条目会经 EntryTree→profile patch；测试桩没有该链路。
+    if (entry?.constructor?.name !== 'Entry') return false
+    const id = entry.options?.id
+    if (!id) return false
+    ensureEntryDisabledPatch(id, disabled)
+    return true
   }
 
   /**

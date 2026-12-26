@@ -1,6 +1,6 @@
 {
   "name": "dsh-enhance-tweak",
-  "version": "0.6.13",
+  "version": "0.6.14",
   "description": "Individually switchable enhancement tweaks for DeepSeek Harness (dsh): hide built-in provider, one-click host restart, cross-machine session discovery.",
   "type": "module",
   "main": "index.js",

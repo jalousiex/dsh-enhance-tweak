@@ -14,7 +14,7 @@ DeepSeek Harness 的可单独开关的增强补丁集合：隐藏内置供应商
 
 ## 设计思路
 
-- **一处开关，随 profile 走**：开关状态存 `.cache/dsh-tweaks/state.json`，不写 Config/patch——避免 profile `patchReload: live` 下的热重载闪断；切换 = 写文件 + 进程内对账。
+- **一处开关，随 profile 走**：开关状态存 `.cache/dsh-tweaks/state.json`，不写 Config——避免 profile `patchReload: live` 下的热重载闪断；切换 = 写文件 + 进程内对账。唯一例外是 `hideBuiltinDeepseek`：它禁用内置供应商条目，必须把 `- id: llm-deepseek / disabled: true` 覆盖段落进 profile patch，否则热重载/重启重组合后会退回「待生效」。
 - **声明式补丁**：每个 tweak 在 `TWEAKS` 注册表里声明 `target`（Loader 条目类，置 disabled）或 `configPatch`（配置值类，写目标 config）或 `menu`（进设置列表、由浏览器半配合）；对账事件驱动、可回滚。
 - **每张卡片自我说明**：`what` / `why` / `appliesWhen` 写在开关声明里，卡片上直接展示。
 
