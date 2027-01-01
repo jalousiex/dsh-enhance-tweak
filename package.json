@@ -28,7 +28,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jalousiex/dsh-tweaks.git"
+    "url": "git+https://github.com/jalousiex/dsh-enhance-tweak.git"
   },
   "publishConfig": {
     "access": "public",
